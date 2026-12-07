@@ -8,37 +8,50 @@
 //! let data_error: Vec<Result<i32, &str>> = vec![Ok(0), Err("error"), Ok(2)];
 //! let data_ok: Vec<Result<i32, String>> = vec![Ok(0), Ok(1), Ok(2)];
 //!
-//! assert_eq!(data_ok.into_iter().fold_result(0, |a, v| a + v), Ok(3));
+//! assert_eq!(data_ok.clone().into_iter().fold_result(0, |a, v| a + v), Ok(3));
 //! assert_eq!(data_error.into_iter().fold_result(0, |a, v| a + v), Err("error"));
+//! assert_eq!(data_ok.clone().into_iter().try_fold_result(0, |a, v| Ok(a + v)), Ok(3));
+//! assert_eq!(
+//!     data_ok.clone().into_iter().try_fold_result(0, |a, v| Err("error".to_string())),
+//!     Err("error".to_string()));
 //! ```
 
-pub trait FoldResultExt<B, F, T, E>
-where
-    F: FnMut(B, T) -> B,
-{
-    fn fold_result(&mut self, init: B, f: F) -> Result<B, E>;
+pub trait FoldResultExt<B, T, E> {
+    fn fold_result<F>(&mut self, init: B, f: F) -> Result<B, E>
+    where
+        F: FnMut(B, T) -> B;
+
+    fn try_fold_result<F>(&mut self, init: B, f: F) -> Result<B, E>
+    where
+        F: FnMut(B, T) -> Result<B, E>;
 }
 
-impl<I, B, F, T, E> FoldResultExt<B, F, T, E> for I
+impl<I, B, T, E> FoldResultExt<B, T, E> for I
 where
-    F: FnMut(B, T) -> B,
     I: Iterator<Item = Result<T, E>>,
 {
-    fn fold_result(&mut self, init: B, mut f: F) -> Result<B, E>
+    fn fold_result<F>(&mut self, init: B, mut f: F) -> Result<B, E>
     where
         F: FnMut(B, T) -> B,
     {
-        let mut accum = Ok(init);
+        self.try_fold(init, |accum, v| match v {
+            Ok(val) => Ok(f(accum, val)),
+            Err(e) => Err(e),
+        })
+    }
 
-        while accum.is_ok()
-            && let Some(x) = self.next()
-        {
-            match x {
-                Ok(v) => accum = Ok(f(accum.ok().unwrap(), v)),
-                Err(e) => accum = Err(e),
-            }
-        }
+    fn try_fold_result<F>(&mut self, init: B, f: F) -> Result<B, E>
+    where
+        F: FnMut(B, T) -> Result<B, E>,
+    {
+        let mut ff = f;
 
-        accum
+        self.try_fold(init, |accum, v| match v {
+            Ok(val) => match ff(accum, val) {
+                Ok(result) => Ok(result),
+                Err(e) => Err(e),
+            },
+            Err(e) => Err(e),
+        })
     }
 }

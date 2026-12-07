@@ -3,3 +3,4 @@ pub mod after;
 pub mod before;
 pub mod between;
 pub mod fold_result;
+pub mod try_map;
